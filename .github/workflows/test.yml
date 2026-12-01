@@ -16,7 +16,7 @@ jobs:
           POSTGRES_USER: test_user
           POSTGRES_PASSWORD: test_password
         ports:
-          - 5432:5432
+          - 5432
         options: >-
           --health-cmd pg_isready
           --health-interval 10s
@@ -41,7 +41,7 @@ jobs:
 
       - name: Run Unit Tests (Maven)
         env:
-          SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/avia_test
+          SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:${{ job.services.postgres.ports['5432'] }}/avia_test
           SPRING_DATASOURCE_USERNAME: test_user
           SPRING_DATASOURCE_PASSWORD: test_password
           JWT_SECRET: ci-only-secret-ci-only-secret-ci-only-secret-0123456789
