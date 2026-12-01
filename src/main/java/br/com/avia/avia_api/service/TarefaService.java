@@ -149,7 +149,7 @@ public class TarefaService {
         verificarPermissao(projetoId, membro.getId(), "VISUALIZARPROJETO");
         List<Tarefa> tarefas = incluirFuturas
                 ? tarefaRepository.buscarBacklogComSprintsNoStatus(projetoId, StatusSprint.EM_PLANEJAMENTO)
-                : tarefaRepository.findByProjetoIdAndSprintIdIsNull(projetoId);
+                : tarefaRepository.findByProjetoIdAndSprintIdIsNullOrderByNumeroNoProjetoAsc(projetoId);
         return tarefas.stream()
                 .filter(t -> status == null || t.getStatus().name().equalsIgnoreCase(status))
                 .filter(t -> prioridade == null || (t.getPrioridade() != null && t.getPrioridade().name().equalsIgnoreCase(prioridade)))
@@ -173,7 +173,7 @@ public class TarefaService {
         Tarefa pai = tarefaRepository.findByIdAndProjetoId(tarefaId, projetoId)
                 .orElseThrow(TarefaNaoEncontradaException::new);
 
-        return tarefaRepository.findByTarefaParenteId(pai.getId()).stream()
+        return tarefaRepository.findByTarefaParenteIdOrderByNumeroNoProjetoAsc(pai.getId()).stream()
                 .map(this::converterParaDTO)
                 .toList();
     }
@@ -182,7 +182,7 @@ public class TarefaService {
     public List<TarefaResponseDTO> listarTarefasDoProjeto(Long projetoId, String status, String prioridade, Long sprintId, String emailUsuario) {
         Usuario membro = buscarUsuarioPorEmail(emailUsuario);
         verificarPermissao(projetoId, membro.getId(), "VISUALIZARPROJETO");
-        List<Tarefa> tarefas = tarefaRepository.findByProjetoId(projetoId);
+        List<Tarefa> tarefas = tarefaRepository.findByProjetoIdOrderByNumeroNoProjetoAsc(projetoId);
         return tarefas.stream()
                 .filter(t -> status == null || t.getStatus().name().equalsIgnoreCase(status))
                 .filter(t -> prioridade == null ||

@@ -20,14 +20,16 @@ public interface TarefaRepository extends JpaRepository<Tarefa, Long> {
 
     List<Tarefa> findByProjetoIdAndSprintId(long projetoId, long sprintId);
 
-    List<Tarefa> findByProjetoIdAndSprintIdIsNull(Long projetoId);
+    List<Tarefa> findByProjetoIdAndSprintIdIsNullOrderByNumeroNoProjetoAsc(Long projetoId);
 
     @Query("select t from Tarefa t where t.projetoId = :projetoId and (t.sprintId is null or t.sprintId in " +
-            "(select s.id from Sprint s where s.projetoId = :projetoId and s.status = :statusSprint))")
+            "(select s.id from Sprint s where s.projetoId = :projetoId and s.status = :statusSprint)) " +
+            "order by t.numeroNoProjeto")
     List<Tarefa> buscarBacklogComSprintsNoStatus(@Param("projetoId") Long projetoId,
                                                  @Param("statusSprint") StatusSprint statusSprint);
 
     List<Tarefa> findByProjetoId(Long projetoId);
+    List<Tarefa> findByProjetoIdOrderByNumeroNoProjetoAsc(Long projetoId);
 
     Optional<Tarefa> findByIdAndProjetoId(Long tarefaId, Long projetoId);
 
@@ -36,6 +38,7 @@ public interface TarefaRepository extends JpaRepository<Tarefa, Long> {
     int countByTarefaParenteIdAndStatus(Long tarefaParenteId, StatusTarefa status);
 
     List<Tarefa> findByTarefaParenteId(Long tarefaParenteId);
+    List<Tarefa> findByTarefaParenteIdOrderByNumeroNoProjetoAsc(Long tarefaParenteId);
 
     boolean existsByTarefaParenteId(Long tarefaParenteId);
 
