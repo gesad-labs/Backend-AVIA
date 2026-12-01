@@ -11,5 +11,6 @@ public record EditarTarefaRequestDTO(
         List<Long> responsaveisIds,
         Long tarefaParenteId,
         String tipo,
-        Long bloqueadaPorId
+        Long bloqueadaPorId,
+        Boolean impedimento
 ) {}

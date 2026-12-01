@@ -1,5 +1,6 @@
 package br.com.avia.avia_api.entity;
 
+import br.com.avia.avia_api.enums.StatusTarefa;
 import br.com.avia.avia_api.enums.TipoNotificacao;
 import jakarta.persistence.*;
 import lombok.Getter;
@@ -31,6 +32,14 @@ public class Notificacao {
     @ManyToOne
     @JoinColumn(name = "comentario_id")
     private Comentario comentario;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "status_anterior")
+    private StatusTarefa statusAnterior;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "status_atual")
+    private StatusTarefa statusAtual;
 
     @Column(name = "criado_em", nullable = false)
     private LocalDateTime criadoEm = LocalDateTime.now();

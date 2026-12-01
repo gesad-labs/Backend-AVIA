@@ -5,6 +5,7 @@ import br.com.avia.avia_api.dto.comentario.CriarComentarioRequestDTO;
 import br.com.avia.avia_api.entity.Comentario;
 import br.com.avia.avia_api.entity.ProjetoUsuario;
 import br.com.avia.avia_api.entity.Tarefa;
+import br.com.avia.avia_api.entity.Usuario;
 import br.com.avia.avia_api.exception.RecursoNaoEncontradoException;
 import br.com.avia.avia_api.exception.permissao.PermissaoNegadaException;
 import br.com.avia.avia_api.exception.tarefa.TarefaNaoEncontradaException;
@@ -12,13 +13,14 @@ import br.com.avia.avia_api.exception.tarefa.TarefaNaoPertenceAoProjetoException
 import br.com.avia.avia_api.repository.ComentarioRepository;
 import br.com.avia.avia_api.repository.ProjetoUsuarioRepository;
 import br.com.avia.avia_api.repository.TarefaRepository;
-import br.com.avia.avia_api.repository.UsuarioRepository;
 import jakarta.transaction.Transactional;
 import org.springframework.stereotype.Service;
 
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -30,18 +32,15 @@ public class ComentarioService {
     private final TarefaRepository tarefaRepository;
     private final ProjetoUsuarioRepository projetoUsuarioRepository;
     private final NotificacaoService notificacaoService;
-    private final UsuarioRepository usuarioRepository;
 
     public ComentarioService(ComentarioRepository comentarioRepository,
                              TarefaRepository tarefaRepository,
                              ProjetoUsuarioRepository projetoUsuarioRepository,
-                             NotificacaoService notificacaoService,
-                             UsuarioRepository usuarioRepository) {
+                             NotificacaoService notificacaoService) {
         this.comentarioRepository = comentarioRepository;
         this.tarefaRepository = tarefaRepository;
         this.projetoUsuarioRepository = projetoUsuarioRepository;
         this.notificacaoService = notificacaoService;
-        this.usuarioRepository = usuarioRepository;
     }
 
     @Transactional
@@ -58,7 +57,9 @@ public class ComentarioService {
 
         Comentario comentario = new Comentario(tarefaId, dto.descricao(), autor.getId());
         Comentario salvo = comentarioRepository.save(comentario);
-        notificarUsuariosMencionados(salvo, projetoId, obterEmailsMencionados(dto));
+        Set<String> emailsMencionados = obterEmailsMencionados(dto);
+        notificarUsuariosMencionados(salvo, projetoId, emailsMencionados);
+        notificarEnvolvidosNoCard(tarefa, salvo, projetoId, autor.getUsuario(), emailsMencionados);
 
         return converterParaDTO(salvo);
     }
@@ -123,12 +124,28 @@ public class ComentarioService {
     }
 
     private void notificarUsuariosMencionados(Comentario comentario, Long projetoId, Set<String> emailsMencionados) {
-        // depois verificar se caso o usuario nao pertenca ao projeto, ele nao receba
         emailsMencionados.forEach(email ->
-                usuarioRepository.findByEmail(email)
+                projetoUsuarioRepository.findByProjetoIdAndUsuarioEmail(projetoId, email)
+                        .map(ProjetoUsuario::getUsuario)
                         .ifPresent(usuario ->
                                 notificacaoService.notificarUsuarioMencionadoEmComentario(usuario, projetoId, comentario))
         );
+    }
+
+    private void notificarEnvolvidosNoCard(Tarefa tarefa, Comentario comentario, Long projetoId, Usuario autor,
+                                           Set<String> emailsMencionados) {
+        Map<Long, Usuario> envolvidos = new LinkedHashMap<>();
+        Usuario criador = tarefa.getCriadoPor();
+        if (criador != null && projetoUsuarioRepository.existsByProjetoIdAndUsuarioId(projetoId, criador.getId())) {
+            envolvidos.put(criador.getId(), criador);
+        }
+        projetoUsuarioRepository.findResponsaveisDaTarefa(tarefa.getId())
+                .forEach(usuario -> envolvidos.putIfAbsent(usuario.getId(), usuario));
+
+        envolvidos.values().stream()
+                .filter(usuario -> !usuario.getId().equals(autor.getId()))
+                .filter(usuario -> !emailsMencionados.contains(usuario.getEmail().toLowerCase(Locale.ROOT)))
+                .forEach(usuario -> notificacaoService.notificarNovoComentario(usuario, projetoId, tarefa, comentario));
     }
 
     private void adicionarEmailNormalizado(Set<String> emails, String email) {

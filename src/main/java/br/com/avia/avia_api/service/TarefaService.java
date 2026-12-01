@@ -26,6 +26,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 @Service
 public class TarefaService {
@@ -37,6 +39,7 @@ public class TarefaService {
     private final TarefaProjetoUsuarioRepository tarefaProjetoUsuarioRepository;
     private final AnexoRepository anexoRepository;
     private final ProjetoRepository projetoRepository;
+    private final NotificacaoService notificacaoService;
 
     public TarefaService(
             UsuarioRepository usuarioRepository,
@@ -45,7 +48,8 @@ public class TarefaService {
             SprintRepository sprintRepository,
             TarefaProjetoUsuarioRepository tarefaProjetoUsuarioRepository,
             AnexoRepository anexoRepository,
-            ProjetoRepository projetoRepository) {
+            ProjetoRepository projetoRepository,
+            NotificacaoService notificacaoService) {
         this.usuarioRepository = usuarioRepository;
         this.projetoUsuarioRepository = projetoUsuarioRepository;
         this.tarefaRepository = tarefaRepository;
@@ -53,6 +57,7 @@ public class TarefaService {
         this.tarefaProjetoUsuarioRepository = tarefaProjetoUsuarioRepository;
         this.anexoRepository = anexoRepository;
         this.projetoRepository = projetoRepository;
+        this.notificacaoService = notificacaoService;
     }
 
     @Transactional
@@ -98,6 +103,7 @@ public class TarefaService {
         );
 
         if (dto.tipo() != null) tarefa.setTipo(dto.tipo());
+        tarefa.setCriadoPor(membro);
 
         if (dto.bloqueadaPorId() != null) {
             tarefa.setBloqueadaPorId(dto.bloqueadaPorId());
@@ -119,6 +125,13 @@ public class TarefaService {
                         .orElseThrow(() -> new RequisicaoInvalidaException("Responsável informado não é membro do projeto."));
                 tarefaProjetoUsuarioRepository.save(new TarefaProjetoUsuario(tarefaSalva.getId(), pu.getId()));
             }
+        }
+
+        notificarResponsaveis(tarefaSalva, membro, usuario ->
+                notificacaoService.notificarAtribuicao(usuario, projetoId, tarefaSalva));
+        if (buscarPredecessoraPendente(tarefaSalva).isPresent()) {
+            notificarResponsaveis(tarefaSalva, membro, usuario ->
+                    notificacaoService.notificarBloqueio(usuario, projetoId, tarefaSalva));
         }
 
         return converterParaDTO(tarefaSalva);
@@ -235,6 +248,10 @@ public class TarefaService {
         }
         validarVinculosEmSprintConcluida(tarefa, dto);
 
+        Set<Long> responsaveisAntes = idsDosResponsaveis(tarefa);
+        boolean estavaImpedida = Boolean.TRUE.equals(tarefa.getImpedimento());
+        Long bloqueadaPorAntes = tarefa.getBloqueadaPorId();
+
         if (dto.titulo() != null) tarefa.setTitulo(dto.titulo());
         if (dto.descricao() != null) tarefa.setDescricao(dto.descricao());
         if (dto.estimativa() != null) tarefa.setEstimativa(dto.estimativa());
@@ -269,8 +286,26 @@ public class TarefaService {
         }
 
         if (dto.tipo() != null) tarefa.setTipo(dto.tipo());
+        if (dto.impedimento() != null) tarefa.setImpedimento(dto.impedimento());
 
-        return converterParaDTO(tarefaRepository.save(tarefa));
+        Tarefa salva = tarefaRepository.save(tarefa);
+
+        notificarResponsaveis(salva, membro, usuario -> {
+            if (!responsaveisAntes.contains(usuario.getId())) {
+                notificacaoService.notificarAtribuicao(usuario, projetoId, salva);
+            }
+        });
+        if (!estavaImpedida && Boolean.TRUE.equals(salva.getImpedimento())) {
+            notificarResponsaveis(salva, membro, usuario ->
+                    notificacaoService.notificarImpedimento(usuario, projetoId, salva));
+        }
+        boolean novaPredecessora = !Objects.equals(bloqueadaPorAntes, salva.getBloqueadaPorId());
+        if (novaPredecessora && buscarPredecessoraPendente(salva).isPresent()) {
+            notificarResponsaveis(salva, membro, usuario ->
+                    notificacaoService.notificarBloqueio(usuario, projetoId, salva));
+        }
+
+        return converterParaDTO(salva);
     }
 
     @Transactional
@@ -309,8 +344,27 @@ public class TarefaService {
         verificarPermissao(projetoId, membro.getId(), "MOVERTAREFAS");
         Tarefa tarefa = buscarTarefaDoProjeto(projetoId, tarefaId);
         validarTransicaoStatus(tarefa, dto.status());
+        StatusTarefa anterior = tarefa.getStatus();
         tarefa.setStatus(dto.status());
-        return converterParaDTO(tarefaRepository.save(tarefa));
+        Tarefa salva = tarefaRepository.save(tarefa);
+
+        if (anterior != salva.getStatus()) {
+            notificarResponsaveis(salva, membro, usuario ->
+                    notificacaoService.notificarMudancaStatus(usuario, projetoId, salva, anterior, salva.getStatus()));
+        }
+        return converterParaDTO(salva);
+    }
+
+    private void notificarResponsaveis(Tarefa tarefa, Usuario autor, Consumer<Usuario> notificar) {
+        projetoUsuarioRepository.findResponsaveisDaTarefa(tarefa.getId()).stream()
+                .filter(usuario -> !usuario.getId().equals(autor.getId()))
+                .forEach(notificar);
+    }
+
+    private Set<Long> idsDosResponsaveis(Tarefa tarefa) {
+        return projetoUsuarioRepository.findResponsaveisDaTarefa(tarefa.getId()).stream()
+                .map(Usuario::getId)
+                .collect(Collectors.toSet());
     }
 
     private TarefaResponseDTO converterParaDTO(Tarefa tarefa) {
