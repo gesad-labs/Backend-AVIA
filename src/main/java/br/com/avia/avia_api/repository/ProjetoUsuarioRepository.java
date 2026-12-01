@@ -3,6 +3,7 @@ package br.com.avia.avia_api.repository;
 import br.com.avia.avia_api.entity.Papel;
 import br.com.avia.avia_api.entity.Projeto;
 import br.com.avia.avia_api.entity.ProjetoUsuario;
+import br.com.avia.avia_api.entity.Usuario;
 import br.com.avia.avia_api.enums.CargoProjeto;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -47,6 +48,12 @@ public interface ProjetoUsuarioRepository extends JpaRepository<ProjetoUsuario, 
     where pu.usuario.id = :usuarioId
     """)
     List<ProjetoUsuario> findProjetoUsuariosByProjetoEPapel(@Param("usuarioId") Long usuarioId);
+
+    @Query("""
+    select pu.usuario from ProjetoUsuario pu
+    where pu.id in (select tpu.projetoUsuarioId from TarefaProjetoUsuario tpu where tpu.tarefaId = :tarefaId)
+    """)
+    List<Usuario> findResponsaveisDaTarefa(@Param("tarefaId") Long tarefaId);
 
     List<ProjetoUsuario> findProjetoUsuarioByProjetoIdOrderById(Long projetoId);
     long countByProjeto_IdAndCargo(Long projetoId, CargoProjeto cargoProjeto);

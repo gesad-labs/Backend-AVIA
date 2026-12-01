@@ -33,18 +33,21 @@ public class ProjetoService {
     private final ProjetoUsuarioRepository projetoUsuarioRepository;
     private final PapelRepository papelRepository;
     private final NotificacaoService notificacaoService;
+    private final PreferenciaNotificacaoRepository preferenciaNotificacaoRepository;
 
     public ProjetoService(PermissaoRepository permissaoRepository, ProjetoRepository projetoRepository,
                           UsuarioRepository usuarioRepository,
                           ProjetoUsuarioRepository projetoUsuarioRepository,
                           PapelRepository papelRepository,
-                          NotificacaoService notificacaoService) {
+                          NotificacaoService notificacaoService,
+                          PreferenciaNotificacaoRepository preferenciaNotificacaoRepository) {
         this.permissaoRepository = permissaoRepository;
         this.projetoRepository = projetoRepository;
         this.usuarioRepository = usuarioRepository;
         this.projetoUsuarioRepository = projetoUsuarioRepository;
         this.papelRepository = papelRepository;
         this.notificacaoService = notificacaoService;
+        this.preferenciaNotificacaoRepository = preferenciaNotificacaoRepository;
     }
 
     @Transactional
@@ -221,6 +224,7 @@ public class ProjetoService {
             verificarQuantidadeDeGerentes(projetoId);
 
         projetoUsuarioRepository.delete(projetoUsuarioAlvo);
+        preferenciaNotificacaoRepository.deleteByUsuarioIdAndProjetoId(membroAlvo.getId(), projetoId);
 
         return membroAlvo.getNome();
     }

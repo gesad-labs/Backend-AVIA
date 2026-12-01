@@ -8,6 +8,8 @@ public record NotificacaoResponseDTO(
         Long id,
         TipoNotificacao tipo,
         String mensagem,
+        String titulo,
+        String descricao,
         String nomeProjeto,
         Boolean lida,
         LocalDateTime criadoEm

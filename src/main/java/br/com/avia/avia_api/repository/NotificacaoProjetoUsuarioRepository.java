@@ -9,7 +9,7 @@ import java.util.Optional;
 public interface NotificacaoProjetoUsuarioRepository extends JpaRepository<NotificacaoProjetoUsuario, Long> {
 
     List<NotificacaoProjetoUsuario>
-    findByNotificacaoTarefaProjetoIdAndUsuarioEmailOrderByNotificacaoCriadoEmDesc(
+    findByProjetoIdAndUsuarioEmailOrderByNotificacaoCriadoEmDesc(
             Long projetoId,
             String emailUsuario
     );
@@ -17,13 +17,13 @@ public interface NotificacaoProjetoUsuarioRepository extends JpaRepository<Notif
 
 
 
-    Long countByNotificacaoTarefaProjetoIdAndUsuarioEmailAndLidaFalse(
+    Long countByProjetoIdAndUsuarioEmailAndLidaFalse(
             Long projetoId,
             String emailUsuario
     );
 
     Optional<NotificacaoProjetoUsuario>
-    findByIdAndNotificacaoTarefaProjetoIdAndUsuarioEmail(
+    findByIdAndProjetoIdAndUsuarioEmail(
             Long id,
             Long projetoId,
             String emailUsuario

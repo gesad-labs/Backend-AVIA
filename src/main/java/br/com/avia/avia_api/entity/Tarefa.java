@@ -68,6 +68,10 @@ public class Tarefa {
     @Column(name = "tipo")
     private String tipo;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "criado_por_id", updatable = false)
+    private Usuario criadoPor;
+
     // acho que não é mais usado, talvez precise ser retirado, conferir se existe resquicios em prod
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "responsavel_id")
