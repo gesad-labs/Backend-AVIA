@@ -5,7 +5,6 @@ import br.com.avia.avia_api.enums.StatusTarefa;
 import java.util.List;
 
 public record TarefaResponseDTO(
-        // trocar esse id pelo id interno do projeto
         Long id,
         Integer numeroTarefa,
         Long sprintId,
@@ -15,8 +14,10 @@ public record TarefaResponseDTO(
         StatusTarefa status,
         PrioridadeTarefa prioridade,
         Long tarefaParenteId,
+        Integer numeroTarefaParente,
         Boolean impedimento,
         Long bloqueadaPorId,
+        Integer numeroBloqueadaPor,
         Boolean bloqueada,
         List<ResponsavelDTO> responsaveis,
         String tipo,

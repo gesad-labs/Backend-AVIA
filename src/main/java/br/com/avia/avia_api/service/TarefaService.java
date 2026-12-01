@@ -337,8 +337,10 @@ public class TarefaService {
                 tarefa.getStatus(),
                 tarefa.getPrioridade(),
                 tarefa.getTarefaParenteId(),
+                buscarNumeroTarefa(tarefa.getTarefaParenteId()),
                 tarefa.getImpedimento(),
                 tarefa.getBloqueadaPorId(),
+                buscarNumeroTarefa(tarefa.getBloqueadaPorId()),
                 buscarPredecessoraPendente(tarefa).isPresent(),
                 responsaveis,
                 tarefa.getTipo(),
@@ -348,6 +350,15 @@ public class TarefaService {
                 sprint != null && sprint.getStatus() == StatusSprint.EM_PLANEJAMENTO,
                 sprint != null ? sprint.getNome() : null
         );
+    }
+
+    private Integer buscarNumeroTarefa(Long tarefaId) {
+        if (tarefaId == null) {
+            return null;
+        }
+        return tarefaRepository.findById(tarefaId)
+                .map(Tarefa::getNumeroNoProjeto)
+                .orElse(null);
     }
 
     private void validarPai(Tarefa pai, Long filhoId, StatusTarefa statusFilho) {

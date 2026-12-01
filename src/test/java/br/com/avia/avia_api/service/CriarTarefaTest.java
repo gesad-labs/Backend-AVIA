@@ -61,6 +61,8 @@ class CriarTarefaTest {
     private static final Long SPRINT_ID = 30L;
     private static final Long ANA_ID = 20L;
     private static final Long BRUNO_ID = 21L;
+    private static final Long PAI_ID = 50L;
+    private static final Long PREDECESSORA_ID = 51L;
 
     @Mock private UsuarioRepository usuarioRepository;
     @Mock private ProjetoUsuarioRepository projetoUsuarioRepository;
@@ -113,6 +115,8 @@ class CriarTarefaTest {
             softly.assertThat(saida.anexosCount()).isZero();
             softly.assertThat(saida.atividadeFutura()).isFalse();
             softly.assertThat(saida.sprintNome()).isNull();
+            softly.assertThat(saida.numeroTarefaParente()).isNull();
+            softly.assertThat(saida.numeroBloqueadaPor()).isNull();
         });
     }
 
@@ -213,6 +217,43 @@ class CriarTarefaTest {
         assertThat(projeto.getProximoNumeroTarefa()).isEqualTo(5);
     }
 
+    @Test
+    void subtarefaDevolveNoDtoOIdENumeroDoPai() {
+        membroComPermissoes("CRIARSUBTAREFAS");
+        projetoComProximoNumero(8);
+        bancoGeraIdAoSalvarTarefa();
+        tarefaExistente(PAI_ID, 5, StatusTarefa.A_FAZER);
+
+        TarefaResponseDTO saida = tarefaService.criarTarefa(PROJETO_ID, entradaComReferencias(PAI_ID, null), EMAIL);
+
+        assertSoftly(softly -> {
+            softly.assertThat(saida.numeroTarefa()).isEqualTo(8);
+            softly.assertThat(saida.tarefaParenteId()).isEqualTo(PAI_ID);
+            softly.assertThat(saida.numeroTarefaParente()).isEqualTo(5);
+            softly.assertThat(saida.bloqueadaPorId()).isNull();
+            softly.assertThat(saida.numeroBloqueadaPor()).isNull();
+        });
+    }
+
+    @Test
+    void tarefaBloqueadaDevolveNoDtoOIdENumeroDaBloqueadora() {
+        membroComPermissaoDeCriar();
+        projetoComProximoNumero(8);
+        bancoGeraIdAoSalvarTarefa();
+        tarefaExistente(PREDECESSORA_ID, 7, StatusTarefa.A_FAZER);
+
+        TarefaResponseDTO saida = tarefaService.criarTarefa(PROJETO_ID, entradaComReferencias(null, PREDECESSORA_ID), EMAIL);
+
+        assertSoftly(softly -> {
+            softly.assertThat(saida.bloqueadaPorId()).isEqualTo(PREDECESSORA_ID);
+            softly.assertThat(saida.numeroBloqueadaPor()).isEqualTo(7);
+            softly.assertThat(saida.bloqueada()).isTrue();
+            softly.assertThat(saida.tarefaParenteId()).isNull();
+            softly.assertThat(saida.numeroTarefaParente()).isNull();
+        });
+    }
+
+
     // ---- Entradas ----
 
     private CriarTarefaRequestDTO entradaMinima() {
@@ -229,6 +270,13 @@ class CriarTarefaTest {
                 null,                          // tipo
                 null                           // bloqueadaPorId
         );
+    }
+
+    private CriarTarefaRequestDTO entradaComReferencias(Long tarefaParenteId, Long bloqueadaPorId) {
+        return new CriarTarefaRequestDTO(
+                "Criar tela de login", "Tela com email e senha", null,
+                StatusTarefa.A_FAZER, null, null,
+                tarefaParenteId, null, null, null, bloqueadaPorId);
     }
 
     // ---- Cenario (o que os mocks respondem) ----
@@ -248,6 +296,12 @@ class CriarTarefaTest {
         membroComPermissoes("CRIARTAREFAS");
     }
 
+    private void tarefaExistente(Long id, int numeroNoProjeto, StatusTarefa status) {
+        Tarefa tarefa = new Tarefa(PROJETO_ID, null, "Existente " + id, "desc", null, status, null, null, false);
+        ReflectionTestUtils.setField(tarefa, "id", id);
+        tarefa.setNumeroNoProjeto(numeroNoProjeto);
+        when(tarefaRepository.findById(id)).thenReturn(Optional.of(tarefa));
+    }
 
     private void projetoComProximoNumero(int proximoNumero) {
         projeto = new Projeto();
