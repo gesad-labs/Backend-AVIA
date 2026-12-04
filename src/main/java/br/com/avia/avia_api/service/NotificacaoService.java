@@ -1,7 +1,11 @@
 package br.com.avia.avia_api.service;
 
+import br.com.avia.avia_api.dto.notificacao.NotificacaoInsightsResponseDTO;
+import br.com.avia.avia_api.dto.notificacao.NotificacaoPaginaResponseDTO;
 import br.com.avia.avia_api.dto.notificacao.NotificacaoResponseDTO;
+import br.com.avia.avia_api.dto.notificacao.PessoaRelacionadaDTO;
 import br.com.avia.avia_api.entity.*;
+import br.com.avia.avia_api.enums.FiltroNotificacao;
 import br.com.avia.avia_api.enums.StatusTarefa;
 import br.com.avia.avia_api.enums.TipoNotificacao;
 import br.com.avia.avia_api.exception.RecursoNaoEncontradoException;
@@ -10,17 +14,27 @@ import br.com.avia.avia_api.repository.NotificacaoProjetoUsuarioRepository;
 import br.com.avia.avia_api.repository.NotificacaoRepository;
 import br.com.avia.avia_api.repository.PreferenciaNotificacaoRepository;
 import br.com.avia.avia_api.repository.ProjetoRepository;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Slice;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 @Service
 public class NotificacaoService {
+
+    // criterio 7 da US032: exibicao inicial limitada a seis notificacoes
+    static final int TAMANHO_PAGINA = 6;
 
     private static final int TAMANHO_COMECO_COMENTARIO = 80;
 
@@ -51,10 +65,13 @@ public class NotificacaoService {
         notificar(usuario, projetoId, notificacao);
     }
 
-    public void notificarUsuarioMencionadoEmComentario(Usuario usuario, Long projetoId, Comentario comentario) {
+    public void notificarUsuarioMencionadoEmComentario(Usuario usuario, Long projetoId, Comentario comentario,
+                                                       Usuario autor, Tarefa tarefa) {
         Notificacao notificacao = new Notificacao();
         notificacao.setTipo(TipoNotificacao.MENCIONADO_COMENTARIO);
         notificacao.setComentario(comentario);
+        notificacao.setAutor(autor);
+        notificacao.setTarefa(tarefa);
 
         notificar(usuario, projetoId, notificacao);
     }
@@ -92,6 +109,20 @@ public class NotificacaoService {
         notificar(usuario, projetoId, notificacao);
     }
 
+    // ponto de entrada para ALERTA_SISTEMA e PROBLEMA_IDENTIFICADO (ainda sem chamadas no sistema)
+    @Transactional
+    public void notificarAlertaOuProblema(Usuario usuario, Long projetoId, TipoNotificacao tipo, String mensagem) {
+        if (tipo != TipoNotificacao.ALERTA_SISTEMA && tipo != TipoNotificacao.PROBLEMA_IDENTIFICADO) {
+            throw new IllegalArgumentException("Tipo inválido para alerta ou problema: " + tipo);
+        }
+
+        Notificacao notificacao = new Notificacao();
+        notificacao.setTipo(tipo);
+        notificacao.setMensagem(mensagem);
+
+        notificar(usuario, projetoId, notificacao);
+    }
+
     private Notificacao sobreTarefa(TipoNotificacao tipo, Tarefa tarefa) {
         Notificacao notificacao = new Notificacao();
         notificacao.setTipo(tipo);
@@ -109,13 +140,13 @@ public class NotificacaoService {
                 new NotificacaoProjetoUsuario(projetoId, usuario, notificacao));
 
         if (navegadorLigado(usuario.getId())) {
-            enviarNotificacaoEmTempoReal(usuario, projetoId, toResponseDTO(salva));
+            enviarNotificacaoEmTempoReal(usuario, projetoId, toResponseDTO(salva, acharProjeto(projetoId).getNome()));
         }
     }
 
     private boolean eventoLigado(Long usuarioId, Long projetoId, TipoNotificacao tipo) {
         Predicate<PreferenciaNotificacao> evento = switch (tipo) {
-            case ADICIONADO_PROJETO -> preferencia -> true;
+            case ADICIONADO_PROJETO, ALERTA_SISTEMA, PROBLEMA_IDENTIFICADO -> preferencia -> true;
             case RESPONSAVEL_TAREFA -> PreferenciaNotificacao::isAtribuicoes;
             case MENCIONADO_COMENTARIO -> PreferenciaNotificacao::isMencoes;
             case NOVO_COMENTARIO -> PreferenciaNotificacao::isNovosComentarios;
@@ -137,9 +168,14 @@ public class NotificacaoService {
 
     private void enviarNotificacaoEmTempoReal(Usuario usuario, Long projetoId, NotificacaoResponseDTO notificacao) {
         String emailUsuario = usuario.getEmail();
-        String destino = "/queue/projetos/" + projetoId + "/notificacoes";
 
-        Runnable envio = () -> messagingTemplate.convertAndSendToUser(emailUsuario, destino, notificacao);
+        Runnable envio = () -> {
+            // por enquanto não é utilizado
+            // canal por projeto (ja existente)
+            messagingTemplate.convertAndSendToUser(emailUsuario, "/queue/projetos/" + projetoId + "/notificacoes", notificacao);
+            // canal global: o botao de notificacoes nao depende de qual projeto esta aberto
+            messagingTemplate.convertAndSendToUser(emailUsuario, "/queue/notificacoes", notificacao);
+        };
 
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
@@ -156,34 +192,21 @@ public class NotificacaoService {
 
     @Transactional(readOnly = true)
     public List<NotificacaoResponseDTO> listarNotificacoesDoProjeto(Long projetoId, String emailUsuario) {
-        return notificacaoProjetoUsuarioRepository
-                .findByProjetoIdAndUsuarioEmailOrderByNotificacaoCriadoEmDesc(
-                        projetoId,
-                        emailUsuario
-                )
-                .stream()
-                .map(this::toResponseDTO)
-                .toList();
+        return converter(notificacaoProjetoUsuarioRepository
+                .findByProjetoIdAndUsuarioEmailOrderByNotificacaoCriadoEmDesc(projetoId, emailUsuario));
     }
 
     @Transactional(readOnly = true)
     public Long contarNaoLidasDoProjeto(Long projetoId, String emailUsuario) {
         return notificacaoProjetoUsuarioRepository
-                .countByProjetoIdAndUsuarioEmailAndLidaFalse(
-                        projetoId,
-                        emailUsuario
-                );
+                .countByProjetoIdAndUsuarioEmailAndLidaFalse(projetoId, emailUsuario);
     }
 
     @Transactional
     public void marcarComoLidaNoProjeto(Long projetoId, Long notificacaoProjetoUsuarioId, String emailUsuario) {
         NotificacaoProjetoUsuario notificacaoProjetoUsuario =
                 notificacaoProjetoUsuarioRepository
-                        .findByIdAndProjetoIdAndUsuarioEmail(
-                                notificacaoProjetoUsuarioId,
-                                projetoId,
-                                emailUsuario
-                        )
+                        .findByIdAndProjetoIdAndUsuarioEmail(notificacaoProjetoUsuarioId, projetoId, emailUsuario)
                         .orElseThrow(() -> new RecursoNaoEncontradoException("Notificação não encontrada."));
 
         notificacaoProjetoUsuario.marcarLida();
@@ -191,42 +214,160 @@ public class NotificacaoService {
         notificacaoProjetoUsuarioRepository.save(notificacaoProjetoUsuario);
     }
 
-    private NotificacaoResponseDTO toResponseDTO(NotificacaoProjetoUsuario notificacaoProjetoUsuario) {
-        Notificacao notificacao = notificacaoProjetoUsuario.getNotificacao();
-        Projeto projeto = acharProjeto(notificacaoProjetoUsuario.getProjetoId());
+    // ------------------------------------------------- historico global (US032)
+
+    @Transactional(readOnly = true)
+    public NotificacaoPaginaResponseDTO listarHistorico(String emailUsuario, FiltroNotificacao filtro, int pagina) {
+        int paginaSegura = Math.max(pagina, 0);
+
+        Slice<NotificacaoProjetoUsuario> fatia = notificacaoProjetoUsuarioRepository.buscarHistorico(
+                emailUsuario,
+                filtro == FiltroNotificacao.NAO_LIDAS,
+                filtro == FiltroNotificacao.MENCOES,
+                TipoNotificacao.MENCIONADO_COMENTARIO,
+                PageRequest.of(paginaSegura, TAMANHO_PAGINA));
+
+        return new NotificacaoPaginaResponseDTO(converter(fatia.getContent()), paginaSegura, fatia.hasNext());
+    }
+
+    @Transactional(readOnly = true)
+    public long contarNaoLidas(String emailUsuario) {
+        return notificacaoProjetoUsuarioRepository.countByUsuarioEmailAndLidaFalse(emailUsuario);
+    }
+
+    @Transactional(readOnly = true)
+    public NotificacaoInsightsResponseDTO obterInsights(String emailUsuario) {
+        long total = 0;
+        long mencoes = 0;
+        long alertasSistema = 0;
+        long problemas = 0;
+
+        for (NotificacaoProjetoUsuarioRepository.ContagemPorTipo contagem
+                : notificacaoProjetoUsuarioRepository.contarPorTipo(emailUsuario)) {
+            long quantidade = contagem.getQuantidade();
+            total += quantidade;
+
+            if (contagem.getTipo() == null) {
+                continue;
+            }
+
+            switch (contagem.getTipo()) {
+                case MENCIONADO_COMENTARIO -> mencoes += quantidade;
+                case ALERTA_SISTEMA -> alertasSistema += quantidade;
+                case PROBLEMA_IDENTIFICADO -> problemas += quantidade;
+                default -> { }
+            }
+        }
+
+        List<NotificacaoProjetoUsuario> recentes = notificacaoProjetoUsuarioRepository
+                .findTop5ByUsuarioEmailAndNotificacaoTipoOrderByNotificacaoCriadoEmDescIdDesc(
+                        emailUsuario, TipoNotificacao.MENCIONADO_COMENTARIO);
+
+        List<NotificacaoResponseDTO> mencoesRecentes = converter(recentes);
+
+        // distinct por id preservando a ordem da mencao mais recente para a mais antiga
+        Map<Long, PessoaRelacionadaDTO> pessoas = new LinkedHashMap<>();
+        for (NotificacaoResponseDTO mencao : mencoesRecentes) {
+            if (mencao.autorId() != null) {
+                pessoas.putIfAbsent(mencao.autorId(), new PessoaRelacionadaDTO(mencao.autorId(), mencao.autorNome()));
+            }
+        }
+
+        return new NotificacaoInsightsResponseDTO(
+                total, mencoes, alertasSistema, problemas, List.copyOf(pessoas.values()), mencoesRecentes);
+    }
+
+    @Transactional
+    public void marcarComoLida(Long notificacaoProjetoUsuarioId, String emailUsuario) {
+        NotificacaoProjetoUsuario notificacaoProjetoUsuario =
+                notificacaoProjetoUsuarioRepository
+                        .findByIdAndUsuarioEmail(notificacaoProjetoUsuarioId, emailUsuario)
+                        .orElseThrow(() -> new RecursoNaoEncontradoException("Notificação não encontrada."));
+
+        // marcarLida() e idempotente; o dirty checking persiste a mudanca no commit
+        notificacaoProjetoUsuario.marcarLida();
+    }
+
+    // ------------------------------------------------------------ conversao
+
+    // resolve os nomes dos projetos de uma vez (1 query) em vez de uma busca por item
+    private List<NotificacaoResponseDTO> converter(List<NotificacaoProjetoUsuario> itens) {
+        Set<Long> projetoIds = itens.stream()
+                .map(NotificacaoProjetoUsuario::getProjetoId)
+                .collect(Collectors.toSet());
+
+        Map<Long, String> nomesPorProjeto = projetoRepository.findAllById(projetoIds).stream()
+                .collect(Collectors.toMap(Projeto::getId, Projeto::getNome));
+
+        return itens.stream()
+                .map(item -> toResponseDTO(item,
+                        nomesPorProjeto.getOrDefault(item.getProjetoId(), "Projeto removido")))
+                .toList();
+    }
+
+    private NotificacaoResponseDTO toResponseDTO(NotificacaoProjetoUsuario npu, String nomeProjeto) {
+        Notificacao notificacao = npu.getNotificacao();
+        Tarefa tarefa = notificacao.getTarefa();
+        Usuario autor = notificacao.getAutor();
 
         return new NotificacaoResponseDTO(
-                notificacaoProjetoUsuario.getId(),
+                npu.getId(),
                 notificacao.getTipo(),
-                gerarMensagem(notificacao, projeto),
+                gerarMensagem(notificacao, nomeProjeto),
                 notificacao.getTipo().getTitulo(),
-                gerarDescricao(notificacao, projeto),
-                projeto.getNome(),
-                notificacaoProjetoUsuario.getLida(),
-                notificacao.getCriadoEm()
+                gerarDescricao(notificacao, nomeProjeto),
+                nomeProjeto,
+                npu.getLida(),
+                notificacao.getCriadoEm(),
+                npu.getProjetoId(),
+                tarefa != null ? tarefa.getId() : null,
+                tarefa != null ? tarefa.getNumeroNoProjeto() : null,
+                autor != null ? autor.getId() : null,
+                autor != null ? autor.getNome() : null
         );
     }
 
-    private String gerarMensagem(Notificacao notificacao, Projeto projeto) {
+    private String gerarMensagem(Notificacao notificacao, String nomeProjeto) {
+        Usuario autor = notificacao.getAutor();
+        Tarefa tarefa = notificacao.getTarefa();
+
         return switch (notificacao.getTipo()) {
-            case ADICIONADO_PROJETO -> "Você foi adicionado ao projeto " + projeto.getNome() + ".";
+            case ADICIONADO_PROJETO -> "Você foi adicionado ao projeto " + nomeProjeto + ".";
+
             case RESPONSAVEL_TAREFA -> "Você foi adicionado como responsável por uma tarefa.";
-            case MENCIONADO_COMENTARIO -> "Você foi mencionado em um comentário.";
+
+            case MENCIONADO_COMENTARIO -> {
+                String quem = autor != null ? autor.getNome() + " mencionou você" : "Você foi mencionado";
+                String onde = tarefa != null
+                        ? " em um comentário na tarefa #" + tarefa.getNumeroNoProjeto() + "."
+                        : " em um comentário.";
+                yield quem + onde;
+            }
+
             case NOVO_COMENTARIO -> "Novo comentário em um card seu.";
+
             case MUDANCA_STATUS -> "Um card seu mudou de status.";
+
             case IMPEDIMENTO -> "Um card seu foi marcado como impedido.";
+
             case BLOQUEIO -> "Um card seu foi bloqueado por outro card.";
+
+            case ALERTA_SISTEMA -> Objects.requireNonNullElse(notificacao.getMensagem(), "Alerta do sistema.");
+
+            case PROBLEMA_IDENTIFICADO ->
+                    Objects.requireNonNullElse(notificacao.getMensagem(), "Problema identificado.");
         };
     }
 
-    private String gerarDescricao(Notificacao notificacao, Projeto projeto) {
+    private String gerarDescricao(Notificacao notificacao, String nomeProjeto) {
         return switch (notificacao.getTipo()) {
-            case ADICIONADO_PROJETO -> "Você foi adicionado ao projeto " + projeto.getNome() + ".";
+            case ADICIONADO_PROJETO -> "Você foi adicionado ao projeto " + nomeProjeto + ".";
             case RESPONSAVEL_TAREFA -> "Você foi atribuído a " + tituloDaTarefa(notificacao.getTarefa());
             case MENCIONADO_COMENTARIO, NOVO_COMENTARIO -> comecoDoComentario(notificacao.getComentario());
             case MUDANCA_STATUS -> rotulo(notificacao.getStatusAnterior()) + " -> " + rotulo(notificacao.getStatusAtual());
             case IMPEDIMENTO -> rotulo(notificacao.getStatusAnterior()) + " -> Impedido";
             case BLOQUEIO -> rotulo(notificacao.getStatusAnterior()) + " -> Bloqueado";
+            case ALERTA_SISTEMA, PROBLEMA_IDENTIFICADO -> gerarMensagem(notificacao, nomeProjeto);
         };
     }
 

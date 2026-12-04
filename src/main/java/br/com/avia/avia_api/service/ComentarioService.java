@@ -58,7 +58,7 @@ public class ComentarioService {
         Comentario comentario = new Comentario(tarefaId, dto.descricao(), autor.getId());
         Comentario salvo = comentarioRepository.save(comentario);
         Set<String> emailsMencionados = obterEmailsMencionados(dto);
-        notificarUsuariosMencionados(salvo, projetoId, emailsMencionados);
+        notificarUsuariosMencionados(salvo, projetoId, emailsMencionados, autor.getUsuario(), tarefa);
         notificarEnvolvidosNoCard(tarefa, salvo, projetoId, autor.getUsuario(), emailsMencionados);
 
         return converterParaDTO(salvo);
@@ -123,12 +123,13 @@ public class ComentarioService {
         return emails;
     }
 
-    private void notificarUsuariosMencionados(Comentario comentario, Long projetoId, Set<String> emailsMencionados) {
+    private void notificarUsuariosMencionados(Comentario comentario, Long projetoId, Set<String> emailsMencionados,
+                                              Usuario autor, Tarefa tarefa) {
         emailsMencionados.forEach(email ->
                 projetoUsuarioRepository.findByProjetoIdAndUsuarioEmail(projetoId, email)
                         .map(ProjetoUsuario::getUsuario)
                         .ifPresent(usuario ->
-                                notificacaoService.notificarUsuarioMencionadoEmComentario(usuario, projetoId, comentario))
+                                notificacaoService.notificarUsuarioMencionadoEmComentario(usuario, projetoId, comentario, autor, tarefa))
         );
     }
 
