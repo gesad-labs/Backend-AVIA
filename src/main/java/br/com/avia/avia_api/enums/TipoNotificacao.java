@@ -10,7 +10,9 @@ public enum TipoNotificacao {
     NOVO_COMENTARIO("Novo Comentário"),
     MUDANCA_STATUS("Mudança de Status"),
     IMPEDIMENTO("Impedimento"),
-    BLOQUEIO("Bloqueio");
+    BLOQUEIO("Bloqueio"),
+    ALERTA_SISTEMA("Alerta do Sistema"),
+    PROBLEMA_IDENTIFICADO("Problema Identificado");
 
     private final String titulo;
 

@@ -12,6 +12,11 @@ public record NotificacaoResponseDTO(
         String descricao,
         String nomeProjeto,
         Boolean lida,
-        LocalDateTime criadoEm
+        LocalDateTime criadoEm,
+        Long projetoId,
+        Long tarefaId,
+        Integer numeroTarefa,
+        Long autorId,
+        String autorNome
 ) {
 }
