@@ -352,3 +352,23 @@ Erros de permissão retornam 500 (não 403/404). Tratar `status >= 500` com mens
 | Handler de erros estruturado (403/404) | ❌ ausente |
 
 Manter mocks para Sprint, Tarefa e Membros até estes endpoints existirem.
+
+---
+
+## Notificações (US032)
+
+Todas as rotas exigem JWT. O usuário vem do token; nunca é enviado no request.
+
+| Método | Rota | Resposta |
+|---|---|---|
+| GET | `/notificacoes?filtro=TODAS\|NAO_LIDAS\|MENCOES&pagina=0` | `200 { itens: [NotificacaoResponseDTO], pagina, temMais }` (6 por página, mais nova primeiro) |
+| GET | `/notificacoes/contador` | `200 { naoLidas }` |
+| GET | `/notificacoes/insights` | `200 { total, mencoes, alertasSistema, problemasIdentificados, pessoasRelacionadas: [{id, nome}], mencoesRecentes: [NotificacaoResponseDTO] }` |
+| PATCH | `/notificacoes/{id}/lida` | `204`; `404` se a notificação não for do usuário |
+| GET | `/projetos/{projetoId}/notificacoes` | `200 [NotificacaoResponseDTO]` (por projeto) |
+
+`NotificacaoResponseDTO`: `id, tipo, mensagem, nomeProjeto, lida, criadoEm, projetoId, tarefaId, numeroTarefa, autorId, autorNome`.
+`tipo`: `ADICIONADO_PROJETO | RESPONSAVEL_TAREFA | MENCIONADO_COMENTARIO | ALERTA_SISTEMA | PROBLEMA_IDENTIFICADO`.
+`filtro` inválido retorna `400`.
+
+Tempo real (STOMP, `/ws`, header `Authorization: Bearer <token>`): assinar `/user/queue/notificacoes`. Cada mensagem é um `NotificacaoResponseDTO`.
