@@ -61,16 +61,13 @@ public class ComentarioService {
         notificarUsuariosMencionados(salvo, projetoId, emailsMencionados);
         notificarEnvolvidosNoCard(tarefa, salvo, projetoId, autor.getUsuario(), emailsMencionados);
 
-        return converterParaDTO(salvo);
+        return converterParaDTO(salvo, autor);
     }
 
     public List<ComentarioResponseDTO> listarComentarios(Long tarefaId) {
         tarefaRepository.findById(tarefaId)
                 .orElseThrow(TarefaNaoEncontradaException::new);
-        return comentarioRepository.findByTarefaIdOrderByIdAsc(tarefaId)
-                .stream()
-                .map(this::converterParaDTO)
-                .collect(Collectors.toList());
+        return converterParaDTO(comentarioRepository.findByTarefaIdOrderByIdAsc(tarefaId));
     }
 
     @Transactional
@@ -103,11 +100,34 @@ public class ComentarioService {
     }
 
     private ComentarioResponseDTO converterParaDTO(Comentario comentario) {
+        return converterParaDTO(List.of(comentario)).get(0);
+    }
+
+    // Busca os autores de uma vez para não fazer uma consulta por comentário
+    private List<ComentarioResponseDTO> converterParaDTO(List<Comentario> comentarios) {
+        Set<Long> autoresIds = comentarios.stream()
+                .map(Comentario::getProjetoUsuarioId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<Long, ProjetoUsuario> autores = autoresIds.isEmpty() ? Map.of()
+                : projetoUsuarioRepository.findComUsuarioByIdIn(autoresIds).stream()
+                        .collect(Collectors.toMap(ProjetoUsuario::getId, pu -> pu));
+
+        return comentarios.stream()
+                .map(c -> converterParaDTO(c, autores.get(c.getProjetoUsuarioId())))
+                .collect(Collectors.toList());
+    }
+
+    // Caso o autor saia do peojeto, nome e e-mail vão nulos e o front mostra "Usuário"
+    private ComentarioResponseDTO converterParaDTO(Comentario comentario, ProjetoUsuario autor) {
+        Usuario usuario = autor != null ? autor.getUsuario() : null;
         return new ComentarioResponseDTO(
                 comentario.getId(),
                 comentario.getTarefaId(),
                 comentario.getDescricao(),
                 comentario.getProjetoUsuarioId(),
+                usuario != null ? usuario.getNome() : null,
+                usuario != null ? usuario.getEmail() : null,
                 comentario.isImpedimento(),
                 comentario.getCriadoEm()
         );
