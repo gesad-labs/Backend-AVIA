@@ -11,6 +11,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -56,6 +57,10 @@ public interface ProjetoUsuarioRepository extends JpaRepository<ProjetoUsuario, 
     List<Usuario> findResponsaveisDaTarefa(@Param("tarefaId") Long tarefaId);
 
     List<ProjetoUsuario> findProjetoUsuarioByProjetoIdOrderById(Long projetoId);
+
+    @Query("SELECT pu FROM ProjetoUsuario pu JOIN FETCH pu.usuario WHERE pu.id IN :ids")
+    List<ProjetoUsuario> findComUsuarioByIdIn(@Param("ids") Collection<Long> ids);
+
     long countByProjeto_IdAndCargo(Long projetoId, CargoProjeto cargoProjeto);
     boolean existsByProjetoIdAndUsuarioId(Long projetoId, Long usuarioId);
 }
