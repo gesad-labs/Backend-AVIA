@@ -35,6 +35,9 @@ public class NotificacaoService {
     // criterio 7 da US032: exibicao inicial limitada a seis notificacoes
     static final int TAMANHO_PAGINA = 6;
 
+    // limite da coluna notificacao.mensagem (V4__notificacoes_historico.sql)
+    public static final int TAMANHO_MAXIMO_MENSAGEM = 500;
+
     private static final int TAMANHO_COMECO_COMENTARIO = 80;
 
     private final NotificacaoRepository notificacaoRepository;
@@ -113,6 +116,10 @@ public class NotificacaoService {
     public void notificarAlertaOuProblema(Usuario usuario, Long projetoId, TipoNotificacao tipo, String mensagem) {
         if (tipo != TipoNotificacao.ALERTA_SISTEMA && tipo != TipoNotificacao.PROBLEMA_IDENTIFICADO) {
             throw new IllegalArgumentException("Tipo inválido para alerta ou problema: " + tipo);
+        }
+        if (mensagem != null && mensagem.length() > TAMANHO_MAXIMO_MENSAGEM) {
+            throw new IllegalArgumentException(
+                    "Mensagem de alerta ou problema excede o limite de " + TAMANHO_MAXIMO_MENSAGEM + " caracteres");
         }
 
         Notificacao notificacao = new Notificacao();
