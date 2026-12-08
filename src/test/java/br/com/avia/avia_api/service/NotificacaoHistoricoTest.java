@@ -202,19 +202,56 @@ class NotificacaoHistoricoTest {
     }
 
     @Test
-    void insightsListamPessoasSemRepetirEIgnoramMencaoSemAutor() {
+    void insightsListamPessoasDeTodasAsMencoesSemRepetir() {
         when(vinculoRepository.contarPorTipo(EMAIL)).thenReturn(List.of());
         when(vinculoRepository.findTop5ByUsuarioEmailAndNotificacaoTipoOrderByNotificacaoCriadoEmDescIdDesc(
                 eq(EMAIL), eq(TipoNotificacao.MENCIONADO_COMENTARIO))).thenReturn(List.of(
-                vinculo(1L, TipoNotificacao.MENCIONADO_COMENTARIO, ana),
-                vinculo(2L, TipoNotificacao.MENCIONADO_COMENTARIO, bruno),
-                vinculo(3L, TipoNotificacao.MENCIONADO_COMENTARIO, ana),
-                vinculo(4L, TipoNotificacao.MENCIONADO_COMENTARIO, null)));
+                vinculo(1L, TipoNotificacao.MENCIONADO_COMENTARIO, ana)));
+        // a query de autores distintos cobre alem das 5 mencoes recentes (Bruno so mencionou ha muito tempo)
+        when(vinculoRepository.buscarAutoresDeMencoes(EMAIL, TipoNotificacao.MENCIONADO_COMENTARIO))
+                .thenReturn(List.of(pessoa(20L, "Ana"), pessoa(21L, "Bruno")));
 
         NotificacaoInsightsResponseDTO insights = service.obterInsights(EMAIL);
 
-        assertThat(insights.mencoesRecentes()).hasSize(4);
+        assertThat(insights.mencoesRecentes()).hasSize(1);
         assertThat(insights.pessoasRelacionadas()).extracting("nome").containsExactly("Ana", "Bruno");
+    }
+
+    // ---- marcar todas como lidas (lote)
+
+    @Test
+    void marcarTodasComoLidasSemFiltroAfetaTodosOsTiposDoUsuario() {
+        when(vinculoRepository.marcarNaoLidasComoLidas(any(), anyBoolean(), any())).thenReturn(3);
+
+        int afetadas = service.marcarTodasComoLidas(EMAIL, FiltroNotificacao.TODAS);
+
+        assertThat(afetadas).isEqualTo(3);
+        verify(vinculoRepository).marcarNaoLidasComoLidas(EMAIL, true, TipoNotificacao.MENCIONADO_COMENTARIO);
+    }
+
+    @Test
+    void marcarTodasComoLidasComFiltroNaoLidasAfetaTodosOsTipos() {
+        service.marcarTodasComoLidas(EMAIL, FiltroNotificacao.NAO_LIDAS);
+
+        verify(vinculoRepository).marcarNaoLidasComoLidas(EMAIL, true, TipoNotificacao.MENCIONADO_COMENTARIO);
+    }
+
+    @Test
+    void marcarTodasComoLidasComFiltroMencoesRestringeAoTipoMencao() {
+        service.marcarTodasComoLidas(EMAIL, FiltroNotificacao.MENCOES);
+
+        verify(vinculoRepository).marcarNaoLidasComoLidas(EMAIL, false, TipoNotificacao.MENCIONADO_COMENTARIO);
+    }
+
+    // ---- mensagem de alerta: tamanho
+
+    @Test
+    void alertaComMensagemMaiorQueAColunaELancaExcecao() {
+        String longa = "x".repeat(NotificacaoService.TAMANHO_MAXIMO_MENSAGEM + 1);
+
+        assertThatThrownBy(() -> service.notificarAlertaOuProblema(
+                destinatario, PROJETO_ID, TipoNotificacao.ALERTA_SISTEMA, longa))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     // ---- marcar como lida
@@ -266,6 +303,13 @@ class NotificacaoHistoricoTest {
         Usuario usuario = new Usuario(nome, email, "senha");
         ReflectionTestUtils.setField(usuario, "id", id);
         return usuario;
+    }
+
+    private NotificacaoProjetoUsuarioRepository.PessoaRelacionada pessoa(Long id, String nome) {
+        return new NotificacaoProjetoUsuarioRepository.PessoaRelacionada() {
+            @Override public Long getId() { return id; }
+            @Override public String getNome() { return nome; }
+        };
     }
 
     private ContagemPorTipo contagem(TipoNotificacao tipo, long quantidade) {
