@@ -361,14 +361,19 @@ Todas as rotas exigem JWT. O usuário vem do token; nunca é enviado no request.
 
 | Método | Rota | Resposta |
 |---|---|---|
-| GET | `/notificacoes?filtro=TODAS\|NAO_LIDAS\|MENCOES&pagina=0` | `200 { itens: [NotificacaoResponseDTO], pagina, temMais }` (6 por página, mais nova primeiro) |
+| GET | `/notificacoes?filtro=TODAS\|NAO_LIDAS\|MENCOES&pagina=0` | `200 { itens: [NotificacaoResponseDTO], pagina, temMais }` (6 por página, mais nova primeiro). `pagina` deve estar entre 0 e 1000; fora disso, `400`. |
 | GET | `/notificacoes/contador` | `200 { naoLidas }` |
 | GET | `/notificacoes/insights` | `200 { total, mencoes, alertasSistema, problemasIdentificados, pessoasRelacionadas: [{id, nome}], mencoesRecentes: [NotificacaoResponseDTO] }` |
 | PATCH | `/notificacoes/{id}/lida` | `204`; `404` se a notificação não for do usuário |
+| PATCH | `/notificacoes/lidas?filtro=TODAS\|NAO_LIDAS\|MENCOES` | `204`, sem corpo. Marca como lidas todas as não lidas do usuário (todos os projetos). `filtro` é opcional (padrão `TODAS`); `MENCOES` marca só as menções. Idempotente; `400` se o filtro for inválido. |
 | GET | `/projetos/{projetoId}/notificacoes` | `200 [NotificacaoResponseDTO]` (por projeto) |
 
 `NotificacaoResponseDTO`: `id, tipo, mensagem, nomeProjeto, lida, criadoEm, projetoId, tarefaId, numeroTarefa, autorId, autorNome`.
 `tipo`: `ADICIONADO_PROJETO | RESPONSAVEL_TAREFA | MENCIONADO_COMENTARIO | ALERTA_SISTEMA | PROBLEMA_IDENTIFICADO`.
 `filtro` inválido retorna `400`.
 
+`pessoasRelacionadas` (insights) lista os autores de todas as menções do usuário, sem repetir, da menção mais recente para a mais antiga. `mencoesRecentes` continua com no máximo 5.
+
 Tempo real (STOMP, `/ws`, header `Authorization: Bearer <token>`): assinar `/user/queue/notificacoes`. Cada mensagem é um `NotificacaoResponseDTO`.
+
+CORS (REST): as origens permitidas vêm da propriedade `cors.allowed-origins` (ou `CORS_ALLOWED_ORIGINS`). Sem ela, o padrão é `http://localhost:5173,http://127.0.0.1:5173`. Não há mais `*`.

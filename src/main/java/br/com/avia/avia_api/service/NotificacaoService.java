@@ -22,7 +22,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -170,8 +169,7 @@ public class NotificacaoService {
         String emailUsuario = usuario.getEmail();
 
         Runnable envio = () -> {
-            // por enquanto não é utilizado
-            // canal por projeto (ja existente)
+            // canal por projeto (ja existente): enviado, mas o front atual so assina o canal global abaixo
             messagingTemplate.convertAndSendToUser(emailUsuario, "/queue/projetos/" + projetoId + "/notificacoes", notificacao);
             // canal global: o botao de notificacoes nao depende de qual projeto esta aberto
             messagingTemplate.convertAndSendToUser(emailUsuario, "/queue/notificacoes", notificacao);
@@ -265,16 +263,23 @@ public class NotificacaoService {
 
         List<NotificacaoResponseDTO> mencoesRecentes = converter(recentes);
 
-        // distinct por id preservando a ordem da mencao mais recente para a mais antiga
-        Map<Long, PessoaRelacionadaDTO> pessoas = new LinkedHashMap<>();
-        for (NotificacaoResponseDTO mencao : mencoesRecentes) {
-            if (mencao.autorId() != null) {
-                pessoas.putIfAbsent(mencao.autorId(), new PessoaRelacionadaDTO(mencao.autorId(), mencao.autorNome()));
-            }
-        }
+        // todas as mencoes do usuario, sem repetir autor (a lista de mencoesRecentes continua limitada a 5)
+        List<PessoaRelacionadaDTO> pessoas = notificacaoProjetoUsuarioRepository
+                .buscarAutoresDeMencoes(emailUsuario, TipoNotificacao.MENCIONADO_COMENTARIO).stream()
+                .map(pessoa -> new PessoaRelacionadaDTO(pessoa.getId(), pessoa.getNome()))
+                .toList();
 
         return new NotificacaoInsightsResponseDTO(
-                total, mencoes, alertasSistema, problemas, List.copyOf(pessoas.values()), mencoesRecentes);
+                total, mencoes, alertasSistema, problemas, pessoas, mencoesRecentes);
+    }
+
+    // marca como lidas as nao lidas do usuario; MENCOES restringe as mencoes, os demais filtros valem para todas
+    @Transactional
+    public int marcarTodasComoLidas(String emailUsuario, FiltroNotificacao filtro) {
+        boolean somenteMencoes = filtro == FiltroNotificacao.MENCOES;
+
+        return notificacaoProjetoUsuarioRepository.marcarNaoLidasComoLidas(
+                emailUsuario, !somenteMencoes, TipoNotificacao.MENCIONADO_COMENTARIO);
     }
 
     @Transactional
